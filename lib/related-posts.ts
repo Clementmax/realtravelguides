@@ -447,6 +447,14 @@ const CONTINUE_EXPLORING_MIN_MATCHES = 3;
 const CONTINUE_EXPLORING_MIN_INBOUND = 3;
 /** A post may appear as a theme or country fallback on at most this many lists. */
 export const FALLBACK_APPEARANCE_CAP = 3;
+/** A post may receive at most this many Continue Exploring links in total. */
+export const INBOUND_LINK_CAP = 12;
+/** Posts with this many place tags are treated as roundups. */
+const ROUNDUP_PLACE_MIN = 6;
+
+type RankContext = {
+  inbound?: ReadonlyMap<string, number>;
+};
 
 export type RelatedPostSource = {
   slug: string;
@@ -495,10 +503,22 @@ function calendarDay(now: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-function publishedTime(value: string | null | undefined): number {
-  if (!value) return Number.NEGATIVE_INFINITY;
-  const time = new Date(value).getTime();
-  return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
+function inboundOf(slug: string, inbound?: ReadonlyMap<string, number>): number {
+  return inbound?.get(slug) ?? 0;
+}
+
+function underInboundCap(slug: string, inbound?: ReadonlyMap<string, number>): boolean {
+  return inboundOf(slug, inbound) < INBOUND_LINK_CAP;
+}
+
+function isRoundup(post: RelatedPostSource): boolean {
+  return placeList(post).length >= ROUNDUP_PLACE_MIN;
+}
+
+function compareSlug(left: string, right: string): number {
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
 }
 
 /** Destinations are every place tag that is not a region and not a route. */
@@ -550,15 +570,16 @@ function siblingScore(current: ReadonlySet<string>, candidate: ReadonlySet<strin
  * same named railway route, a sibling destination, or a geographical region
  * from the place tags or from PLACE_TO_REGION.
  *
- * Rank: count of shared exact destinations, then shared railway routes, then
- * a sibling destination (0 or 1), then shared regions, then newer
- * `published_at`, then slug A–Z.
+ * Rank: shared-place specificity (shared matches divided by the candidate's
+ * place-tag count), then shared exact destinations, railway routes, sibling
+ * destinations, shared regions, fewest inbound links so far, then slug A–Z.
  */
 export function selectRelatedPosts<T extends RelatedPostSource>(
   current: RelatedPostSource,
   posts: readonly T[],
   limit = 3,
-  now = new Date()
+  now = new Date(),
+  rank: RankContext = {}
 ): T[] {
   const max = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 3;
   if (max === 0) return [];
@@ -575,11 +596,12 @@ export function selectRelatedPosts<T extends RelatedPostSource>(
   const ranked: {
     post: T;
     slug: string;
+    specificity: number;
     exact: number;
     routes: number;
     sibling: number;
     regions: number;
-    published: number;
+    inbound: number;
   }[] = [];
 
   for (const post of posts) {
@@ -587,6 +609,7 @@ export function selectRelatedPosts<T extends RelatedPostSource>(
     if (!slug || slug === currentSlug || slug === excludedSlug) continue;
     if (isRetiredPostSlug(slug)) continue;
     if (!isPublished(post.published_at, now)) continue;
+    if (!underInboundCap(slug, rank.inbound)) continue;
 
     const candidatePlaces = placeList(post);
     const candidateSet = new Set(candidatePlaces);
@@ -597,29 +620,38 @@ export function selectRelatedPosts<T extends RelatedPostSource>(
     const sibling = siblingScore(currentSet, candidateSet);
     if (exact === 0 && routes === 0 && sibling === 0 && regions === 0) continue;
 
+    const shared = exact + routes + sibling + regions;
     ranked.push({
       post,
       slug,
+      specificity: shared / Math.max(candidatePlaces.length, 1),
       exact,
       routes,
       sibling,
       regions,
-      published: publishedTime(post.published_at),
+      inbound: inboundOf(slug, rank.inbound),
     });
   }
 
   ranked.sort((a, b) => {
+    if (b.specificity !== a.specificity) return b.specificity - a.specificity;
     if (b.exact !== a.exact) return b.exact - a.exact;
     if (b.routes !== a.routes) return b.routes - a.routes;
     if (b.sibling !== a.sibling) return b.sibling - a.sibling;
     if (b.regions !== a.regions) return b.regions - a.regions;
-    if (b.published !== a.published) return b.published - a.published;
-    if (a.slug < b.slug) return -1;
-    if (a.slug > b.slug) return 1;
-    return 0;
+    if (a.inbound !== b.inbound) return a.inbound - b.inbound;
+    return compareSlug(a.slug, b.slug);
   });
 
   return ranked.slice(0, max).map((entry) => entry.post);
+}
+
+function preferCloserCards<T extends RelatedPostSource>(ranked: readonly T[]): T[] {
+  const closer = ranked.filter((post) => !isRoundup(post));
+  if (closer.length < 3) return [...ranked];
+  const first = closer.slice(0, 3);
+  const firstSlugs = new Set(first.map((post) => normalizePostSlug(post.slug)));
+  return [...first, ...ranked.filter((post) => !firstSlugs.has(normalizePostSlug(post.slug)))];
 }
 
 function categoryList(post: RelatedPostSource): string[] {
@@ -656,7 +688,8 @@ function fallbackRank<T extends RelatedPostSource>(
   posts: readonly T[],
   already: ReadonlySet<string>,
   mode: "theme" | "country",
-  now: Date
+  now: Date,
+  inbound?: ReadonlyMap<string, number>
 ): T[] {
   const currentSlug = normalizePostSlug(current.slug);
   const excludedSlug = normalizePostSlug(EXCLUDED_SLUG);
@@ -666,11 +699,11 @@ function fallbackRank<T extends RelatedPostSource>(
   if (currentCountries.length === 0) return [];
 
   const countrySet = new Set(currentCountries);
-  const ranked: { post: T; slug: string; themes: number; published: number }[] = [];
+  const ranked: { post: T; slug: string; themes: number; inbound: number }[] = [];
 
   for (const post of posts) {
     const slug = isEligibleCandidate(post, currentSlug, excludedSlug, now);
-    if (!slug || already.has(slug)) continue;
+    if (!slug || already.has(slug) || !underInboundCap(slug, inbound)) continue;
 
     const candidateCategories = categoryList(post);
     const sharedCountry = tagsOf(candidateCategories, COUNTRY_TAGS).some((tag) =>
@@ -685,16 +718,14 @@ function fallbackRank<T extends RelatedPostSource>(
       post,
       slug,
       themes,
-      published: publishedTime(post.published_at),
+      inbound: inboundOf(slug, inbound),
     });
   }
 
   ranked.sort((a, b) => {
     if (b.themes !== a.themes) return b.themes - a.themes;
-    if (b.published !== a.published) return b.published - a.published;
-    if (a.slug < b.slug) return -1;
-    if (a.slug > b.slug) return 1;
-    return 0;
+    if (a.inbound !== b.inbound) return a.inbound - b.inbound;
+    return compareSlug(a.slug, b.slug);
   });
 
   return ranked.map((entry) => entry.post);
@@ -708,20 +739,25 @@ function baseContinuePicks<T extends RelatedPostSource>(
   current: RelatedPostSource,
   posts: readonly T[],
   now: Date,
-  fallbackUse: Map<string, number>
+  fallbackUse: Map<string, number>,
+  inbound: Map<string, number>
 ): ContinuePick<T>[] {
   const picks: ContinuePick<T>[] = [];
   const seen = new Set<string>();
+  const related = preferCloserCards(
+    selectRelatedPosts(current, posts, posts.length, now, { inbound })
+  );
 
-  for (const post of selectRelatedPosts(current, posts, CONTINUE_EXPLORING_MAX, now)) {
+  for (const post of related) {
+    if (picks.length >= CONTINUE_EXPLORING_MAX) break;
     const slug = normalizePostSlug(post.slug);
-    if (!slug || seen.has(slug)) continue;
+    if (!slug || seen.has(slug) || !underInboundCap(slug, inbound)) continue;
     seen.add(slug);
     picks.push({ post, slug, kind: "primary" });
   }
 
   if (picks.length < CONTINUE_EXPLORING_MIN_MATCHES) {
-    for (const post of fallbackRank(current, posts, seen, "theme", now)) {
+    for (const post of fallbackRank(current, posts, seen, "theme", now, inbound)) {
       if (picks.length >= CONTINUE_EXPLORING_MIN_MATCHES) break;
       const slug = normalizePostSlug(post.slug);
       if (!slug || seen.has(slug) || !underFallbackCap(slug, fallbackUse)) continue;
@@ -732,7 +768,7 @@ function baseContinuePicks<T extends RelatedPostSource>(
   }
 
   if (picks.length < CONTINUE_EXPLORING_MIN_MATCHES) {
-    for (const post of fallbackRank(current, posts, seen, "country", now)) {
+    for (const post of fallbackRank(current, posts, seen, "country", now, inbound)) {
       if (picks.length >= CONTINUE_EXPLORING_MIN_MATCHES) break;
       const slug = normalizePostSlug(post.slug);
       if (!slug || seen.has(slug) || !underFallbackCap(slug, fallbackUse)) continue;
@@ -761,7 +797,9 @@ function inboundCounts<T>(
 function hostCandidates<T extends RelatedPostSource>(
   underlinked: T,
   posts: readonly T[],
-  now: Date
+  now: Date,
+  inbound: ReadonlyMap<string, number>,
+  allowCountryHosts: boolean
 ): T[] {
   const seen = new Set<string>();
   const hosts: T[] = [];
@@ -772,7 +810,11 @@ function hostCandidates<T extends RelatedPostSource>(
     hosts.push(post);
   };
 
-  for (const post of selectRelatedPosts(underlinked, posts, posts.length, now)) add(post);
+  for (const post of selectRelatedPosts(underlinked, posts, posts.length, now, { inbound })) add(post);
+  if (allowCountryHosts) {
+    for (const post of fallbackRank(underlinked, posts, seen, "theme", now, inbound)) add(post);
+    for (const post of fallbackRank(underlinked, posts, seen, "country", now, inbound)) add(post);
+  }
   return hosts;
 }
 
@@ -783,6 +825,7 @@ function tryAddInbound<T extends RelatedPostSource>(
   inbound: Map<string, number>
 ): boolean {
   if (hostPicks.some((pick) => pick.slug === underSlug)) return false;
+  if (!underInboundCap(underSlug, inbound)) return false;
 
   if (hostPicks.length < CONTINUE_EXPLORING_MAX) {
     hostPicks.push({ post: underlinked, slug: underSlug, kind: "inbound" });
@@ -860,39 +903,50 @@ function buildContinueExploringGraph<T extends RelatedPostSource>(
   const eligible = eligiblePosts(posts, now);
   const graph = new Map<string, ContinuePick<T>[]>();
   const fallbackUse = new Map<string, number>();
+  const inbound = new Map<string, number>();
+  for (const post of eligible) inbound.set(normalizePostSlug(post.slug), 0);
+
   for (const post of eligible) {
-    graph.set(normalizePostSlug(post.slug), baseContinuePicks(post, eligible, now, fallbackUse));
-  }
-
-  const inbound = inboundCounts(graph);
-  let progressed = true;
-  let rounds = 0;
-  while (progressed && rounds < eligible.length * CONTINUE_EXPLORING_MIN_INBOUND) {
-    progressed = false;
-    rounds += 1;
-    const underlinked = eligible
-      .map((post) => ({ post, slug: normalizePostSlug(post.slug) }))
-      .filter((entry) => (inbound.get(entry.slug) ?? 0) < CONTINUE_EXPLORING_MIN_INBOUND)
-      .sort((a, b) => {
-        const inboundDelta = (inbound.get(a.slug) ?? 0) - (inbound.get(b.slug) ?? 0);
-        if (inboundDelta !== 0) return inboundDelta;
-        if (a.slug < b.slug) return -1;
-        if (a.slug > b.slug) return 1;
-        return 0;
-      });
-
-    for (const entry of underlinked) {
-      if ((inbound.get(entry.slug) ?? 0) >= CONTINUE_EXPLORING_MIN_INBOUND) continue;
-      for (const host of hostCandidates(entry.post, eligible, now)) {
-        if ((inbound.get(entry.slug) ?? 0) >= CONTINUE_EXPLORING_MIN_INBOUND) break;
-        const hostSlug = normalizePostSlug(host.slug);
-        if (!hostSlug || hostSlug === entry.slug) continue;
-        const hostPicks = graph.get(hostSlug);
-        if (!hostPicks) continue;
-        if (tryAddInbound(hostPicks, entry.post, entry.slug, inbound)) progressed = true;
-      }
+    const picks = baseContinuePicks(post, eligible, now, fallbackUse, inbound);
+    graph.set(normalizePostSlug(post.slug), picks);
+    for (const pick of picks) {
+      inbound.set(pick.slug, (inbound.get(pick.slug) ?? 0) + 1);
     }
   }
+
+  const fillInbound = (target: number, allowCountryHosts: boolean) => {
+    let progressed = true;
+    let rounds = 0;
+    while (progressed && rounds < eligible.length * Math.max(target, 1)) {
+      progressed = false;
+      rounds += 1;
+      const underlinked = eligible
+        .map((post) => ({ post, slug: normalizePostSlug(post.slug) }))
+        .filter((entry) => (inbound.get(entry.slug) ?? 0) < target)
+        .sort((a, b) => {
+          const inboundDelta = (inbound.get(a.slug) ?? 0) - (inbound.get(b.slug) ?? 0);
+          if (inboundDelta !== 0) return inboundDelta;
+          return compareSlug(a.slug, b.slug);
+        });
+
+      for (const entry of underlinked) {
+        if ((inbound.get(entry.slug) ?? 0) >= target) continue;
+        if (!underInboundCap(entry.slug, inbound)) continue;
+        for (const host of hostCandidates(entry.post, eligible, now, inbound, allowCountryHosts)) {
+          if ((inbound.get(entry.slug) ?? 0) >= target) break;
+          const hostSlug = normalizePostSlug(host.slug);
+          if (!hostSlug || hostSlug === entry.slug) continue;
+          const hostPicks = graph.get(hostSlug);
+          if (!hostPicks) continue;
+          if (tryAddInbound(hostPicks, entry.post, entry.slug, inbound)) progressed = true;
+        }
+      }
+    }
+  };
+
+  fillInbound(CONTINUE_EXPLORING_MIN_INBOUND, false);
+  fillInbound(1, true);
+  fillInbound(CONTINUE_EXPLORING_MIN_INBOUND, true);
 
   return { eligible, graph, inbound };
 }
@@ -901,12 +955,15 @@ function buildContinueExploringGraph<T extends RelatedPostSource>(
  * Continue Exploring for one article, computed from the cached listing.
  *
  * Each list is chosen by relevance first: shared place, route, sibling, or
- * mapped region, up to 6. If that yields fewer than 3, fill to 3 with the
- * same country plus the closest theme, then the same country. A post may
- * appear as a fallback on at most FALLBACK_APPEARANCE_CAP lists. Inbound
- * fill may use an empty slot or replace a country-level fallback. It never
- * replaces a same-place, same-route, same-region, or theme match. Relevance
- * beats the target of 3 inbound links.
+ * mapped region, scored against how many place tags the other post has, up
+ * to 6. Ties go to the post with fewer inbound links so far, then slug.
+ * If that yields fewer than 3, fill to 3 with the same country plus the
+ * closest theme, then the same country. A post may appear as a fallback on
+ * at most FALLBACK_APPEARANCE_CAP lists, and may receive at most
+ * INBOUND_LINK_CAP links in total. Roundups stay out of the first 3 cards
+ * when 3 closer matches exist. Inbound fill may use an empty slot or
+ * replace a country-level fallback. It never replaces a same-place,
+ * same-route, same-region, or theme match.
  */
 export function selectContinueExploring<T extends RelatedPostSource>(
   current: RelatedPostSource,
