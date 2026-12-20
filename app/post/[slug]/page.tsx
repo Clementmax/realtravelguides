@@ -5,7 +5,7 @@ import { Metadata } from "next";
 import PostCard from "@/components/PostCard";
 import { BodyImage, PostBody } from "@/lib/post-body";
 import { getPost, getPosts, getCategoryLabelMap } from "@/lib/queries";
-import { selectRelatedPosts } from "@/lib/related-posts";
+import { selectContinueExploring } from "@/lib/related-posts";
 import { ManagedPostImage } from "@/lib/types";
 import { normalizePostSlug } from "@/lib/slug";
 
@@ -225,7 +225,9 @@ export default async function PostPage({ params }: { params: Promise<{ slug: str
   if (!post) notFound();
 
   const [categoryLabels, allPosts] = await Promise.all([getCategoryLabelMap(), getPosts()]);
-  const related = selectRelatedPosts(post, allPosts);
+  const related = selectContinueExploring(post, allPosts);
+  const relatedCards = related.slice(0, 3);
+  const relatedLinks = related.slice(3);
   const renderedBody = injectManagedImages(post.body, post.images, post.cover);
   const managedForPlainText = managedImagesForBody(post.body, post.images, post.cover);
 
@@ -302,15 +304,31 @@ export default async function PostPage({ params }: { params: Promise<{ slug: str
             Continue exploring
           </h2>
           <p className="mt-2 text-sm text-stone">More journeys and places worth discovering</p>
-          <div className="mt-10 grid gap-10 sm:grid-cols-2 md:grid-cols-3">
-            {related.map((item) => (
-              <PostCard
-                key={item.slug}
-                post={item}
-                categoryLabel={categoryLabels[item.categories[0]]}
-              />
-            ))}
-          </div>
+          {relatedCards.length > 0 ? (
+            <div className="mt-10 grid gap-10 sm:grid-cols-2 md:grid-cols-3">
+              {relatedCards.map((item) => (
+                <PostCard
+                  key={item.slug}
+                  post={item}
+                  categoryLabel={categoryLabels[item.categories[0]]}
+                />
+              ))}
+            </div>
+          ) : null}
+          {relatedLinks.length > 0 ? (
+            <ul className="mt-10 space-y-3">
+              {relatedLinks.map((item) => (
+                <li key={item.slug}>
+                  <a
+                    href={`/post/${normalizePostSlug(item.slug)}`}
+                    className="text-sm text-moss hover:underline"
+                  >
+                    {item.title}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </div>
       </section>
     ) : null}

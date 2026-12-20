@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { getAuthors, getCategories, getPosts } from "@/lib/queries";
+import { isRetiredPostSlug } from "@/lib/retired-posts";
 import { normalizePostSlug } from "@/lib/slug";
 
 export const revalidate = 1800;
@@ -51,7 +52,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const seen = new Set<string>();
   for (const post of posts) {
     const slug = normalizePostSlug(post.slug);
-    if (!slug || seen.has(slug) || EXCLUDED_POST_SLUGS.has(slug)) continue;
+    if (!slug || seen.has(slug) || EXCLUDED_POST_SLUGS.has(slug) || isRetiredPostSlug(slug)) continue;
     seen.add(slug);
 
     const entry: MetadataRoute.Sitemap[number] = {

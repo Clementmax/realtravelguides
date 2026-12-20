@@ -1,3 +1,4 @@
+import { isRetiredPostSlug } from "@/lib/retired-posts";
 import { normalizePostSlug } from "@/lib/slug";
 
 /**
@@ -70,13 +71,29 @@ const NON_PLACE_TAGS = new Set([
   "scenicroutes",
 ]);
 
+const COUNTRY_TAGS = new Set(["italy", "france", "switzerland", "spain"]);
+const THEME_TAGS = new Set(["culture", "scenicroutes"]);
+
 /** Duplicate of the Porto Ercole article; never recommend it. */
 const EXCLUDED_SLUG = "porto-ercole-weekend-getaway-beaches-forts-from-rome-by-train-1";
+
+const CONTINUE_EXPLORING_MAX = 6;
+const CONTINUE_EXPLORING_MIN_MATCHES = 3;
+const CONTINUE_EXPLORING_MIN_INBOUND = 3;
 
 export type RelatedPostSource = {
   slug: string;
   places?: readonly string[] | null;
+  categories?: readonly string[] | null;
   published_at?: string | null;
+};
+
+type PickKind = "primary" | "theme" | "country" | "inbound";
+
+type ContinuePick<T> = {
+  post: T;
+  slug: string;
+  kind: PickKind;
 };
 
 function placeList(post: RelatedPostSource): string[] {
@@ -150,7 +167,7 @@ function siblingScore(current: ReadonlySet<string>, candidate: ReadonlySet<strin
 }
 
 /**
- * Up to three other published posts for Continue Exploring.
+ * Ranked published posts for Continue Exploring.
  *
  * A candidate qualifies when it shares at least one exact destination, the
  * same named railway route, a sibling destination, or a geographical region.
@@ -194,6 +211,7 @@ export function selectRelatedPosts<T extends RelatedPostSource>(
   for (const post of posts) {
     const slug = normalizePostSlug(post.slug);
     if (!slug || slug === currentSlug || slug === excludedSlug) continue;
+    if (isRetiredPostSlug(slug)) continue;
     if (!isPublished(post.published_at, now)) continue;
 
     const candidatePlaces = placeList(post);
@@ -227,4 +245,334 @@ export function selectRelatedPosts<T extends RelatedPostSource>(
   });
 
   return ranked.slice(0, max).map((entry) => entry.post);
+}
+
+function categoryList(post: RelatedPostSource): string[] {
+  if (!post.categories) return [];
+  const seen = new Set<string>();
+  for (const value of post.categories) {
+    if (typeof value !== "string") continue;
+    const slug = value.trim().toLowerCase();
+    if (!slug) continue;
+    seen.add(slug);
+  }
+  return [...seen];
+}
+
+function tagsOf(values: readonly string[], allowed: ReadonlySet<string>): string[] {
+  return values.filter((value) => allowed.has(value));
+}
+
+function isEligibleCandidate(
+  post: RelatedPostSource,
+  currentSlug: string,
+  excludedSlug: string,
+  now: Date
+): string | null {
+  const slug = normalizePostSlug(post.slug);
+  if (!slug || slug === currentSlug || slug === excludedSlug) return null;
+  if (isRetiredPostSlug(slug)) return null;
+  if (!isPublished(post.published_at, now)) return null;
+  return slug;
+}
+
+function fallbackRank<T extends RelatedPostSource>(
+  current: RelatedPostSource,
+  posts: readonly T[],
+  already: ReadonlySet<string>,
+  mode: "theme" | "country",
+  now: Date
+): T[] {
+  const currentSlug = normalizePostSlug(current.slug);
+  const excludedSlug = normalizePostSlug(EXCLUDED_SLUG);
+  const currentCategories = categoryList(current);
+  const currentCountries = tagsOf(currentCategories, COUNTRY_TAGS);
+  const currentThemes = new Set(tagsOf(currentCategories, THEME_TAGS));
+  if (currentCountries.length === 0) return [];
+
+  const countrySet = new Set(currentCountries);
+  const ranked: { post: T; slug: string; themes: number; published: number }[] = [];
+
+  for (const post of posts) {
+    const slug = isEligibleCandidate(post, currentSlug, excludedSlug, now);
+    if (!slug || already.has(slug)) continue;
+
+    const candidateCategories = categoryList(post);
+    const sharedCountry = tagsOf(candidateCategories, COUNTRY_TAGS).some((tag) =>
+      countrySet.has(tag)
+    );
+    if (!sharedCountry) continue;
+
+    const themes = sharedCount(tagsOf(candidateCategories, THEME_TAGS), currentThemes);
+    if (mode === "theme" && themes === 0) continue;
+
+    ranked.push({
+      post,
+      slug,
+      themes,
+      published: publishedTime(post.published_at),
+    });
+  }
+
+  ranked.sort((a, b) => {
+    if (mode === "theme" && b.themes !== a.themes) return b.themes - a.themes;
+    if (b.published !== a.published) return b.published - a.published;
+    if (a.slug < b.slug) return -1;
+    if (a.slug > b.slug) return 1;
+    return 0;
+  });
+
+  return ranked.map((entry) => entry.post);
+}
+
+function baseContinuePicks<T extends RelatedPostSource>(
+  current: RelatedPostSource,
+  posts: readonly T[],
+  now: Date
+): ContinuePick<T>[] {
+  const picks: ContinuePick<T>[] = [];
+  const seen = new Set<string>();
+
+  for (const post of selectRelatedPosts(current, posts, CONTINUE_EXPLORING_MAX, now)) {
+    const slug = normalizePostSlug(post.slug);
+    if (!slug || seen.has(slug)) continue;
+    seen.add(slug);
+    picks.push({ post, slug, kind: "primary" });
+  }
+
+  if (picks.length < CONTINUE_EXPLORING_MIN_MATCHES) {
+    for (const post of fallbackRank(current, posts, seen, "theme", now)) {
+      if (picks.length >= CONTINUE_EXPLORING_MAX) break;
+      const slug = normalizePostSlug(post.slug);
+      if (!slug || seen.has(slug)) continue;
+      seen.add(slug);
+      picks.push({ post, slug, kind: "theme" });
+    }
+  }
+
+  if (picks.length < CONTINUE_EXPLORING_MIN_MATCHES) {
+    for (const post of fallbackRank(current, posts, seen, "country", now)) {
+      if (picks.length >= CONTINUE_EXPLORING_MAX) break;
+      const slug = normalizePostSlug(post.slug);
+      if (!slug || seen.has(slug)) continue;
+      seen.add(slug);
+      picks.push({ post, slug, kind: "country" });
+    }
+  }
+
+  return picks;
+}
+
+function kindWeight(kind: PickKind): number {
+  if (kind === "inbound") return 0;
+  if (kind === "country") return 1;
+  if (kind === "theme") return 2;
+  return 3;
+}
+
+function inboundCounts<T>(
+  graph: Map<string, ContinuePick<T>[]>
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const slug of graph.keys()) counts.set(slug, 0);
+  for (const picks of graph.values()) {
+    for (const pick of picks) {
+      counts.set(pick.slug, (counts.get(pick.slug) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+function hostCandidates<T extends RelatedPostSource>(
+  underlinked: T,
+  posts: readonly T[],
+  now: Date
+): T[] {
+  const seen = new Set<string>();
+  const hosts: T[] = [];
+  const add = (post: T) => {
+    const slug = normalizePostSlug(post.slug);
+    if (!slug || seen.has(slug)) return;
+    seen.add(slug);
+    hosts.push(post);
+  };
+
+  for (const post of selectRelatedPosts(underlinked, posts, posts.length, now)) add(post);
+  for (const post of fallbackRank(underlinked, posts, seen, "theme", now)) add(post);
+  for (const post of fallbackRank(underlinked, posts, seen, "country", now)) add(post);
+  return hosts;
+}
+
+function tryAddInbound<T extends RelatedPostSource>(
+  hostPicks: ContinuePick<T>[],
+  underlinked: T,
+  underSlug: string,
+  inbound: Map<string, number>
+): boolean {
+  if (hostPicks.some((pick) => pick.slug === underSlug)) return false;
+
+  if (hostPicks.length < CONTINUE_EXPLORING_MAX) {
+    hostPicks.push({ post: underlinked, slug: underSlug, kind: "inbound" });
+    inbound.set(underSlug, (inbound.get(underSlug) ?? 0) + 1);
+    return true;
+  }
+
+  let replaceAt = -1;
+  for (let i = hostPicks.length - 1; i >= 0; i -= 1) {
+    const candidate = hostPicks[i];
+    const candidateInbound = inbound.get(candidate.slug) ?? 0;
+    if (candidateInbound <= CONTINUE_EXPLORING_MIN_INBOUND) continue;
+    if (replaceAt === -1) {
+      replaceAt = i;
+      continue;
+    }
+    const current = hostPicks[replaceAt];
+    const candidateWeight = kindWeight(candidate.kind);
+    const currentWeight = kindWeight(current.kind);
+    if (candidateWeight < currentWeight) {
+      replaceAt = i;
+      continue;
+    }
+    if (candidateWeight === currentWeight && i > replaceAt) replaceAt = i;
+  }
+
+  if (replaceAt === -1) return false;
+
+  const displaced = hostPicks[replaceAt];
+  hostPicks[replaceAt] = { post: underlinked, slug: underSlug, kind: "inbound" };
+  inbound.set(displaced.slug, (inbound.get(displaced.slug) ?? 1) - 1);
+  inbound.set(underSlug, (inbound.get(underSlug) ?? 0) + 1);
+  return true;
+}
+
+function eligiblePosts<T extends RelatedPostSource>(
+  posts: readonly T[],
+  now: Date
+): T[] {
+  const excludedSlug = normalizePostSlug(EXCLUDED_SLUG);
+  const eligible: T[] = [];
+  const seen = new Set<string>();
+
+  for (const post of posts) {
+    const slug = normalizePostSlug(post.slug);
+    if (!slug || seen.has(slug) || slug === excludedSlug || isRetiredPostSlug(slug)) continue;
+    if (!isPublished(post.published_at, now)) continue;
+    seen.add(slug);
+    eligible.push(post);
+  }
+
+  return eligible;
+}
+
+function listingCacheKey(posts: readonly RelatedPostSource[], now: Date): string {
+  return `${calendarDay(now)}::${posts
+    .map((post) =>
+      [
+        normalizePostSlug(post.slug),
+        post.published_at ?? "",
+        (post.places ?? []).join(","),
+        (post.categories ?? []).join(","),
+      ].join("|")
+    )
+    .join(";")}`;
+}
+
+let continueExploringCache:
+  | {
+      key: string;
+      graph: Map<string, RelatedPostSource[]>;
+    }
+  | undefined;
+
+function buildContinueExploringGraph<T extends RelatedPostSource>(
+  posts: readonly T[],
+  now: Date
+): { eligible: T[]; graph: Map<string, ContinuePick<T>[]>; inbound: Map<string, number> } {
+  const eligible = eligiblePosts(posts, now);
+  const graph = new Map<string, ContinuePick<T>[]>();
+  for (const post of eligible) {
+    graph.set(normalizePostSlug(post.slug), baseContinuePicks(post, eligible, now));
+  }
+
+  const inbound = inboundCounts(graph);
+  let progressed = true;
+  let rounds = 0;
+  while (progressed && rounds < eligible.length * CONTINUE_EXPLORING_MIN_INBOUND) {
+    progressed = false;
+    rounds += 1;
+    const underlinked = eligible
+      .map((post) => ({ post, slug: normalizePostSlug(post.slug) }))
+      .filter((entry) => (inbound.get(entry.slug) ?? 0) < CONTINUE_EXPLORING_MIN_INBOUND)
+      .sort((a, b) => {
+        const inboundDelta = (inbound.get(a.slug) ?? 0) - (inbound.get(b.slug) ?? 0);
+        if (inboundDelta !== 0) return inboundDelta;
+        if (a.slug < b.slug) return -1;
+        if (a.slug > b.slug) return 1;
+        return 0;
+      });
+
+    for (const entry of underlinked) {
+      if ((inbound.get(entry.slug) ?? 0) >= CONTINUE_EXPLORING_MIN_INBOUND) continue;
+      for (const host of hostCandidates(entry.post, eligible, now)) {
+        if ((inbound.get(entry.slug) ?? 0) >= CONTINUE_EXPLORING_MIN_INBOUND) break;
+        const hostSlug = normalizePostSlug(host.slug);
+        if (!hostSlug || hostSlug === entry.slug) continue;
+        const hostPicks = graph.get(hostSlug);
+        if (!hostPicks) continue;
+        if (tryAddInbound(hostPicks, entry.post, entry.slug, inbound)) progressed = true;
+      }
+    }
+  }
+
+  return { eligible, graph, inbound };
+}
+
+/**
+ * Continue Exploring for one article, computed from the cached listing.
+ *
+ * Primary matches keep the existing relevance ranking, up to 6. If that
+ * yields fewer than 3, fill with the same country plus a shared theme, then
+ * the same country. After every article has a list, posts with fewer than 3
+ * inbound links are added to their most relevant hosts, without dropping
+ * another post below 3 inbound links when a replacement is required.
+ */
+export function selectContinueExploring<T extends RelatedPostSource>(
+  current: RelatedPostSource,
+  posts: readonly T[],
+  now = new Date()
+): T[] {
+  const currentSlug = normalizePostSlug(current.slug);
+  if (!currentSlug || isRetiredPostSlug(currentSlug)) return [];
+
+  const listing = [...posts];
+  if (!listing.some((post) => normalizePostSlug(post.slug) === currentSlug)) {
+    listing.push(current as T);
+  }
+
+  const key = listingCacheKey(listing, now);
+  if (!continueExploringCache || continueExploringCache.key !== key) {
+    const { graph } = buildContinueExploringGraph(listing, now);
+    const resolved = new Map<string, RelatedPostSource[]>();
+    for (const [slug, picks] of graph) {
+      resolved.set(
+        slug,
+        picks.map((pick) => pick.post)
+      );
+    }
+    continueExploringCache = { key, graph: resolved };
+  }
+
+  return (continueExploringCache.graph.get(currentSlug) ?? []) as T[];
+}
+
+/** Inbound Continue Exploring counts for the eligible cached listing. */
+export function countContinueExploringInbound<T extends RelatedPostSource>(
+  posts: readonly T[],
+  now = new Date()
+): { slug: string; inbound: number }[] {
+  const { eligible, inbound } = buildContinueExploringGraph(posts, now);
+  return eligible.map((post) => {
+    const slug = normalizePostSlug(post.slug);
+    return { slug, inbound: inbound.get(slug) ?? 0 };
+  });
 }
