@@ -13,9 +13,10 @@ import { stripMigratedPostChrome } from "@/lib/clean-post-body";
 //
 // Article listings share one 30-minute cache. That select is the card,
 // search, sitemap, and Continue Exploring fields only. It does not include
-// body, images, or video_url. getPost() loads one full row, including the body, on the
-// same interval. unstable_cache keeps generateMetadata and the page from
-// repeating either fetch on every render.
+// body, images, or video_url. getPost() loads one full row by slug, including
+// the body, and does not require that slug to already be in the listing cache.
+// unstable_cache keeps generateMetadata and the page from repeating either
+// fetch on every render. A cached listing miss must not hide a published row.
 //
 // A Supabase error is thrown from inside the cached function. unstable_cache
 // stores a resolved return value only, so the failure is not saved as an empty
@@ -171,26 +172,52 @@ const fetchPostListings = unstable_cache(
   { revalidate: POST_REVALIDATE_SECONDS, tags: ["posts"] }
 );
 
-const fetchFullPost = unstable_cache(
-  async (slug: string): Promise<Post | null> => {
-    if (!slug) return null;
-    if (!supabase) {
-      throw new Error("Supabase is not configured");
-    }
-    const { data, error } = await supabase
-      .from("posts")
-      .select(POST_FULL_COLUMNS)
-      .eq("slug", slug)
-      .maybeSingle();
-    if (error) {
-      throw supabaseQueryError("post", error);
-    }
-    if (!data) return null;
-    return toFullPost(data as Post);
-  },
-  ["post", "full-v1"],
-  { revalidate: POST_REVALIDATE_SECONDS, tags: ["posts"] }
-);
+async function loadFullPost(slug: string): Promise<Post | null> {
+  if (!slug) return null;
+  if (!supabase) {
+    throw new Error("Supabase is not configured");
+  }
+  const { data, error } = await supabase
+    .from("posts")
+    .select(POST_FULL_COLUMNS)
+    .eq("slug", slug)
+    .maybeSingle();
+  if (error) {
+    throw supabaseQueryError("post", error);
+  }
+  if (!data) return null;
+  return toFullPost(data as Post);
+}
+
+const fetchFullPost = unstable_cache(loadFullPost, ["post", "full-v1"], {
+  revalidate: POST_REVALIDATE_SECONDS,
+  tags: ["posts"],
+});
+
+// A cached miss must not hide a row that was inserted after the miss was
+// stored. Recheck Supabase before treating the slug as absent.
+async function loadPostBySlug(slug: string): Promise<Post | undefined> {
+  const cached = await fetchFullPost(slug);
+  if (cached) return cached;
+  const fresh = await loadFullPost(slug);
+  return fresh ?? undefined;
+}
+
+// URLs use diacritic-stripped slugs, while some stored slugs keep the original
+// characters. Resolve the stored slug from the posts table, not the listing cache.
+async function findStoredPostSlug(target: string): Promise<string | undefined> {
+  if (!supabase) {
+    throw new Error("Supabase is not configured");
+  }
+  const { data, error } = await supabase.from("posts").select("slug");
+  if (error || data == null) {
+    throw supabaseQueryError("post slugs", error);
+  }
+  const match = (data as { slug: string }[]).find(
+    (row) => normalizePostSlug(row.slug) === target
+  );
+  return match?.slug;
+}
 
 // Duplicate of the canonical Porto Ercole article. The row stays in the
 // database and getPost() can still fetch it; the -1 URL redirects. Every
@@ -214,11 +241,18 @@ export async function getPost(slug: string): Promise<Post | undefined> {
     const seed = seedPosts.find((post) => normalizePostSlug(post.slug) === target);
     return seed ? toFullPost(seed) : undefined;
   }
-  const listings = await fetchPostListings();
-  const match = listings.find((post) => normalizePostSlug(post.slug) === target);
-  if (!match) return undefined;
-  const post = await fetchFullPost(match.slug);
-  return post ?? undefined;
+
+  const direct = await loadPostBySlug(target);
+  if (direct) return direct;
+
+  if (slug !== target) {
+    const raw = await loadPostBySlug(slug);
+    if (raw) return raw;
+  }
+
+  const stored = await findStoredPostSlug(target);
+  if (!stored || stored === target || stored === slug) return undefined;
+  return loadPostBySlug(stored);
 }
 
 export async function getPostsByCategory(category: string): Promise<PostListing[]> {
