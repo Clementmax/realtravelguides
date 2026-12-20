@@ -39,24 +39,15 @@ function absoluteArticleImage(src: string | null | undefined): string | undefine
   return `${SITE_ORIGIN}${resolved.startsWith("/") ? resolved : `/${resolved}`}`;
 }
 
-function publishedTime(value: string | null | undefined): string | undefined {
-  const raw = value?.trim();
-  if (!raw || Number.isNaN(new Date(raw).getTime())) return undefined;
-  return raw;
-}
-
 function buildBlogPostingJsonLd(post: {
   slug?: string | null;
   title?: string | null;
   excerpt?: string | null;
   cover?: string | null;
-  published_at?: string | null;
 }) {
   const headline = typeof post.title === "string" ? post.title : undefined;
   const description = metaDescription(typeof post.excerpt === "string" ? post.excerpt : "");
   const image = absoluteArticleImage(post.cover);
-  const datePublished =
-    typeof post.published_at === "string" ? publishedTime(post.published_at) : undefined;
 
   return {
     "@context": "https://schema.org",
@@ -64,7 +55,6 @@ function buildBlogPostingJsonLd(post: {
     ...(headline !== undefined ? { headline } : {}),
     ...(description ? { description } : {}),
     ...(image ? { image } : {}),
-    ...(datePublished ? { datePublished } : {}),
     author: {
       "@type": "Organization",
       name: "Real Travel Guides",
@@ -103,7 +93,6 @@ export async function generateMetadata({
   if (!post) return {};
   const canonical = `/post/${normalizePostSlug(post.slug)}`;
   const image = resolveSocialImage(post.cover);
-  const published = publishedTime(post.published_at);
   const description = metaDescription(post.excerpt);
   return {
     title: post.title,
@@ -114,7 +103,6 @@ export async function generateMetadata({
       description,
       url: canonical,
       type: "article",
-      ...(published ? { publishedTime: published } : {}),
       ...(image ? { images: [{ url: image }] } : {}),
     },
     twitter: {
