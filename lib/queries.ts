@@ -30,7 +30,7 @@ import { isRetiredPostSlug } from "@/lib/retired-posts";
 const POST_REVALIDATE_SECONDS = 1800;
 
 const POST_LISTING_COLUMNS =
-  "slug, title, excerpt, cover, categories, places, read_minutes, published_at";
+  "slug, title, excerpt, cover, categories, places, read_minutes, published_at, content_updated_at";
 const POST_FULL_COLUMNS = `${POST_LISTING_COLUMNS}, body, video_url, images`;
 
 function devWithoutSupabase(): boolean {
@@ -134,6 +134,7 @@ function toPostListing(post: {
   places?: string[] | null;
   read_minutes: number;
   published_at: string;
+  content_updated_at?: string | null;
 }): PostListing {
   return {
     slug: post.slug,
@@ -144,6 +145,7 @@ function toPostListing(post: {
     places: Array.isArray(post.places) ? post.places : [],
     read_minutes: post.read_minutes,
     published_at: post.published_at,
+    content_updated_at: post.content_updated_at ?? null,
   };
 }
 
@@ -169,7 +171,7 @@ const fetchPostListings = unstable_cache(
     }
     return (data as PostListing[]).map((post) => toPostListing(post));
   },
-  ["posts", "listing-v1"],
+  ["posts", "listing-v2"],
   { revalidate: POST_REVALIDATE_SECONDS, tags: ["posts"] }
 );
 

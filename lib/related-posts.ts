@@ -3,13 +3,8 @@ import { normalizePostSlug } from "@/lib/slug";
 
 /**
  * Regions and railway routes used by Continue Exploring.
- * Add new regions and routes here. A town is never inferred to belong to a
- * region: articles match a region only when they share that region tag.
- * Different railway routes never match each other.
- *
- * Towns, lakes, and smaller areas stay destinations. That includes
- * valtellina, chianti, crete-senesi, val-di-chiana, langhe, amalfi-coast,
- * cinque-terre, aeolian-islands, and every lake-* tag.
+ * Towns match a region through PLACE_TO_REGION. A shared named railway
+ * route is enough on its own. Different railway routes never match each other.
  */
 const REGIONS = new Set([
   "alsace",
@@ -28,7 +23,6 @@ const REGIONS = new Set([
   "tuscany",
   "umbria",
   "veneto",
-  // Not on a published article yet.
   "puglia",
   "galicia",
   "andalusia",
@@ -48,6 +42,377 @@ const RAILWAY_ROUTES = new Set([
   "train-jaune",
   "voralpen-express",
 ]);
+
+/**
+ * Place tag to region. Built from tags on published posts.
+ * Railway routes stay unmapped here and match as routes.
+ * Extra-country cities stay unmapped: they sit outside Italy, France,
+ * Switzerland, and Spain, and those countries have no regional article cluster.
+ */
+export const PLACE_TO_REGION: Readonly<Record<string, string>> = {
+  // Existing region tags map to themselves.
+  alsace: "alsace",
+  asturias: "asturias",
+  beaujolais: "beaujolais",
+  brittany: "brittany",
+  burgundy: "burgundy",
+  "cote-d-azur": "cote-d-azur",
+  lavaux: "lavaux",
+  "le-marche": "le-marche",
+  "loire-valley": "loire",
+  normandy: "normandy",
+  piedmont: "piedmont",
+  pyrenees: "pyrenees",
+  ticino: "ticino",
+  tuscany: "tuscany",
+  umbria: "umbria",
+  veneto: "veneto",
+
+  // Puglia & Basilicata
+  bari: "puglia-basilicata",
+  matera: "puglia-basilicata",
+  lecce: "puglia-basilicata",
+  alberobello: "puglia-basilicata",
+  "polignano-a-mare": "puglia-basilicata",
+
+  // Adriatic / Romagna, including the Marche coast towns named by the user
+  "san-marino": "adriatic-romagna",
+  rimini: "adriatic-romagna",
+  ravenna: "adriatic-romagna",
+  pesaro: "adriatic-romagna",
+  ancona: "adriatic-romagna",
+  cesenatico: "adriatic-romagna",
+  comacchio: "adriatic-romagna",
+
+  // Andalusia
+  cadiz: "andalusia",
+  jerez: "andalusia",
+  tarifa: "andalusia",
+  cordoba: "andalusia",
+  granada: "andalusia",
+  seville: "andalusia",
+  "el-puerto-de-santa-maria": "andalusia",
+  valdevaqueros: "andalusia",
+
+  // Loire
+  tours: "loire",
+  orleans: "loire",
+  amboise: "loire",
+  blois: "loire",
+  chenonceau: "loire",
+  chinon: "loire",
+
+  // Ticino
+  lugano: "ticino",
+  locarno: "ticino",
+  bellinzona: "ticino",
+
+  // Tuscany
+  florence: "tuscany",
+  pisa: "tuscany",
+  lucca: "tuscany",
+  siena: "tuscany",
+  arezzo: "tuscany",
+  cortona: "tuscany",
+  "castiglion-fiorentino": "tuscany",
+  prato: "tuscany",
+  pistoia: "tuscany",
+  chianti: "tuscany",
+  "crete-senesi": "tuscany",
+  "val-di-chiana": "tuscany",
+  montalcino: "tuscany",
+  montepulciano: "tuscany",
+  pienza: "tuscany",
+  "san-miniato": "tuscany",
+  "porto-ercole": "tuscany",
+  elba: "tuscany",
+
+  // Umbria
+  gubbio: "umbria",
+  orvieto: "umbria",
+  perugia: "umbria",
+  assisi: "umbria",
+  spoleto: "umbria",
+  "lake-trasimeno": "umbria",
+
+  // Veneto
+  venice: "veneto",
+  padua: "veneto",
+  verona: "veneto",
+  vicenza: "veneto",
+  treviso: "veneto",
+  "bassano-del-grappa": "veneto",
+  burano: "veneto",
+  murano: "veneto",
+  torcello: "veneto",
+
+  // Piedmont, including Lake Maggiore towns on the Piedmont shore
+  turin: "piedmont",
+  alba: "piedmont",
+  asti: "piedmont",
+  barolo: "piedmont",
+  langhe: "piedmont",
+  "lake-maggiore": "piedmont",
+  stresa: "piedmont",
+  "borromean-islands": "piedmont",
+  "isola-bella": "piedmont",
+  "isola-dei-pescatori": "piedmont",
+  "isola-madre": "piedmont",
+
+  // Lombardy
+  milan: "lombardy",
+  bergamo: "lombardy",
+  como: "lombardy",
+  "lake-como": "lombardy",
+  varenna: "lombardy",
+  pavia: "lombardy",
+  vigevano: "lombardy",
+  monza: "lombardy",
+  valtellina: "lombardy",
+  tirano: "lombardy",
+
+  // Liguria
+  genoa: "liguria",
+  "cinque-terre": "liguria",
+  corniglia: "liguria",
+  manarola: "liguria",
+  monterosso: "liguria",
+  riomaggiore: "liguria",
+  vernazza: "liguria",
+  levanto: "liguria",
+  "la-spezia": "liguria",
+  portofino: "liguria",
+  "santa-margherita-ligure": "liguria",
+
+  // Inland Emilia
+  bologna: "emilia",
+  parma: "emilia",
+
+  // Campania
+  naples: "campania",
+  sorrento: "campania",
+  amalfi: "campania",
+  "amalfi-coast": "campania",
+  positano: "campania",
+  ravello: "campania",
+  cetara: "campania",
+  maiori: "campania",
+  minori: "campania",
+  "vietri-sul-mare": "campania",
+  agerola: "campania",
+  "massa-lubrense": "campania",
+  meta: "campania",
+  nerano: "campania",
+  seiano: "campania",
+  "punta-campanella": "campania",
+  erchie: "campania",
+  capri: "campania",
+  ischia: "campania",
+  procida: "campania",
+  pompeii: "campania",
+  herculaneum: "campania",
+  oplontis: "campania",
+  stabiae: "campania",
+  caserta: "campania",
+  salerno: "campania",
+  paestum: "campania",
+  pozzuoli: "campania",
+  baiae: "campania",
+  cumae: "campania",
+
+  // Lazio
+  rome: "lazio",
+  "ostia-antica": "lazio",
+  tivoli: "lazio",
+  frascati: "lazio",
+  "castel-gandolfo": "lazio",
+  "lake-albano": "lazio",
+  "lake-bracciano": "lazio",
+  viterbo: "lazio",
+  gaeta: "lazio",
+
+  // Sicily
+  palermo: "sicily",
+  monreale: "sicily",
+  cefalu: "sicily",
+  catania: "sicily",
+  etna: "sicily",
+  bronte: "sicily",
+  randazzo: "sicily",
+  trapani: "sicily",
+  erice: "sicily",
+  syracuse: "sicily",
+  "san-vito-lo-capo": "sicily",
+  zingaro: "sicily",
+  "aeolian-islands": "sicily",
+  alicudi: "sicily",
+  filicudi: "sicily",
+  lipari: "sicily",
+  milazzo: "sicily",
+  panarea: "sicily",
+  salina: "sicily",
+  stromboli: "sicily",
+  vulcano: "sicily",
+
+  // South Tyrol
+  bolzano: "south-tyrol",
+  merano: "south-tyrol",
+  bressanone: "south-tyrol",
+
+  // Inland Marche
+  urbino: "le-marche",
+
+  // Alsace
+  colmar: "alsace",
+  eguisheim: "alsace",
+  ribeauville: "alsace",
+  riquewihr: "alsace",
+  strasbourg: "alsace",
+
+  // Burgundy
+  beaune: "burgundy",
+  macon: "burgundy",
+
+  // Brittany
+  brest: "brittany",
+  morlaix: "brittany",
+  "saint-brieuc": "brittany",
+
+  // Normandy
+  bayeux: "normandy",
+  caen: "normandy",
+  honfleur: "normandy",
+  rouen: "normandy",
+  "mont-saint-michel": "normandy",
+  giverny: "normandy",
+
+  // Côte d'Azur
+  nice: "cote-d-azur",
+  menton: "cote-d-azur",
+  monaco: "cote-d-azur",
+  "villefranche-sur-mer": "cote-d-azur",
+
+  // Provence
+  "aix-en-provence": "provence",
+  arles: "provence",
+  avignon: "provence",
+  marseille: "provence",
+  "digne-les-bains": "provence",
+
+  // Occitanie
+  nimes: "occitanie",
+  "pont-du-gard": "occitanie",
+  montpellier: "occitanie",
+  toulouse: "occitanie",
+
+  // Pyrénées towns
+  "ax-les-thermes": "pyrenees",
+  "latour-de-carol": "pyrenees",
+  "villefranche-de-conflent": "pyrenees",
+
+  // Île-de-France
+  paris: "ile-de-france",
+  versailles: "ile-de-france",
+  fontainebleau: "ile-de-france",
+  chartres: "ile-de-france",
+
+  // Nantes and the Loire-Atlantique coast
+  nantes: "loire-atlantique",
+  clisson: "loire-atlantique",
+  "le-croisic": "loire-atlantique",
+  pornic: "loire-atlantique",
+
+  // Lyon
+  lyon: "lyon",
+  vienne: "lyon",
+  perouges: "lyon",
+
+  // Savoie
+  annecy: "savoie",
+  chambery: "savoie",
+
+  // Bordeaux
+  bordeaux: "bordeaux",
+  "saint-emilion": "bordeaux",
+  arcachon: "bordeaux",
+  cognac: "bordeaux",
+  libourne: "bordeaux",
+  perigueux: "bordeaux",
+
+  lille: "hauts-de-france",
+  poitiers: "poitou",
+  reims: "champagne",
+  "le-puy-en-velay": "auvergne",
+  "clermont-ferrand": "auvergne",
+
+  // Switzerland beyond Ticino
+  geneva: "lake-geneva",
+  "lake-geneva": "lake-geneva",
+  lausanne: "lake-geneva",
+  montreux: "lake-geneva",
+  vevey: "lake-geneva",
+  chillon: "lake-geneva",
+  lucerne: "lucerne",
+  "lake-lucerne": "lucerne",
+  pilatus: "lucerne",
+  interlaken: "bernese-oberland",
+  bern: "bernese-oberland",
+  kandersteg: "bernese-oberland",
+  oeschinensee: "bernese-oberland",
+  zurich: "zurich",
+  rapperswil: "zurich",
+  basel: "basel",
+  "st-gallen": "st-gallen",
+  "st-moritz": "graubunden",
+  zermatt: "valais",
+  "la-chaux-de-fonds": "neuchatel",
+  "le-locle": "neuchatel",
+  neuchatel: "neuchatel",
+
+  // Spain beyond Andalusia
+  barcelona: "catalonia",
+  girona: "catalonia",
+  montserrat: "catalonia",
+  madrid: "madrid",
+  toledo: "madrid",
+  siguenza: "madrid",
+  salamanca: "castile-leon",
+  burgos: "castile-leon",
+  bilbao: "basque-country",
+  "san-sebastian": "basque-country",
+  santander: "cantabria",
+  oviedo: "asturias",
+  "santiago-de-compostela": "galicia",
+};
+
+/** Place tags left unmapped, with the reason. */
+export const UNMAPPED_PLACES: Readonly<Record<string, string>> = {
+  bernina: "Named railway route; matches other posts on the same route.",
+  "black-forest-railway": "Named railway route; matches other posts on the same route.",
+  "cevennes-line": "Named railway route; matches other posts on the same route.",
+  circumetnea: "Named railway route; matches other posts on the same route.",
+  "glacier-express": "Named railway route; matches other posts on the same route.",
+  goldenpass: "Named railway route; matches other posts on the same route.",
+  gotthard: "Named railway route; matches other posts on the same route.",
+  "nice-menton-railway": "Named railway route; matches other posts on the same route.",
+  "train-des-pignes": "Named railway route; matches other posts on the same route.",
+  "train-jaune": "Named railway route; matches other posts on the same route.",
+  "voralpen-express": "Named railway route; matches other posts on the same route.",
+  aachen: "Outside Italy, France, Switzerland, and Spain; no regional article cluster.",
+  amsterdam: "Outside Italy, France, Switzerland, and Spain; no regional article cluster.",
+  antwerp: "Outside Italy, France, Switzerland, and Spain; no regional article cluster.",
+  brussels: "Outside Italy, France, Switzerland, and Spain; no regional article cluster.",
+  cologne: "Outside Italy, France, Switzerland, and Spain; no regional article cluster.",
+  hamburg: "Outside Italy, France, Switzerland, and Spain; no regional article cluster.",
+  innsbruck: "Outside Italy, France, Switzerland, and Spain; no regional article cluster.",
+  konstanz: "Outside Italy, France, Switzerland, and Spain; no regional article cluster.",
+  "lake-constance": "Outside Italy, France, Switzerland, and Spain; no regional article cluster.",
+  meersburg: "Outside Italy, France, Switzerland, and Spain; no regional article cluster.",
+  munich: "Outside Italy, France, Switzerland, and Spain; no regional article cluster.",
+  nuremberg: "Outside Italy, France, Switzerland, and Spain; no regional article cluster.",
+  salzburg: "Outside Italy, France, Switzerland, and Spain; no regional article cluster.",
+  vienna: "Outside Italy, France, Switzerland, and Spain; no regional article cluster.",
+};
 
 /**
  * Either direction counts. A pair is a sibling match only when the articles
@@ -80,6 +445,8 @@ const EXCLUDED_SLUG = "porto-ercole-weekend-getaway-beaches-forts-from-rome-by-t
 const CONTINUE_EXPLORING_MAX = 6;
 const CONTINUE_EXPLORING_MIN_MATCHES = 3;
 const CONTINUE_EXPLORING_MIN_INBOUND = 3;
+/** A post may appear as a theme or country fallback on at most this many lists. */
+export const FALLBACK_APPEARANCE_CAP = 3;
 
 export type RelatedPostSource = {
   slug: string;
@@ -151,6 +518,16 @@ function splitPlaces(places: readonly string[]): {
   return { destinations, routes, regions };
 }
 
+function expandedRegions(places: readonly string[]): string[] {
+  const regions = new Set<string>();
+  for (const place of places) {
+    if (REGIONS.has(place)) regions.add(place === "loire-valley" ? "loire" : place);
+    const mapped = PLACE_TO_REGION[place];
+    if (mapped) regions.add(mapped);
+  }
+  return [...regions];
+}
+
 function sharedCount(left: readonly string[], right: ReadonlySet<string>): number {
   let count = 0;
   for (const tag of left) if (right.has(tag)) count += 1;
@@ -170,16 +547,12 @@ function siblingScore(current: ReadonlySet<string>, candidate: ReadonlySet<strin
  * Ranked published posts for Continue Exploring.
  *
  * A candidate qualifies when it shares at least one exact destination, the
- * same named railway route, a sibling destination, or a geographical region.
- * Sharing a route is enough on its own. A shared region is enough when the
- * towns differ. Different routes never match each other, and unrelated posts
- * are not added to fill the three slots.
+ * same named railway route, a sibling destination, or a geographical region
+ * from the place tags or from PLACE_TO_REGION.
  *
  * Rank: count of shared exact destinations, then shared railway routes, then
  * a sibling destination (0 or 1), then shared regions, then newer
- * `published_at`, then slug A–Z. The current slug, unpublished or future
- * posts, and the duplicate Porto Ercole slug are left out. Country and theme
- * tags are not places.
+ * `published_at`, then slug A–Z.
  */
 export function selectRelatedPosts<T extends RelatedPostSource>(
   current: RelatedPostSource,
@@ -196,6 +569,7 @@ export function selectRelatedPosts<T extends RelatedPostSource>(
   if (currentPlaces.length === 0) return [];
 
   const currentTiers = splitPlaces(currentPlaces);
+  const currentRegions = expandedRegions(currentPlaces);
   const currentSet = new Set(currentPlaces);
 
   const ranked: {
@@ -216,9 +590,10 @@ export function selectRelatedPosts<T extends RelatedPostSource>(
 
     const candidatePlaces = placeList(post);
     const candidateSet = new Set(candidatePlaces);
+    const candidateRegions = new Set(expandedRegions(candidatePlaces));
     const exact = sharedCount(currentTiers.destinations, candidateSet);
     const routes = sharedCount(currentTiers.routes, candidateSet);
-    const regions = sharedCount(currentTiers.regions, candidateSet);
+    const regions = sharedCount(currentRegions, candidateRegions);
     const sibling = siblingScore(currentSet, candidateSet);
     if (exact === 0 && routes === 0 && sibling === 0 && regions === 0) continue;
 
@@ -315,7 +690,7 @@ function fallbackRank<T extends RelatedPostSource>(
   }
 
   ranked.sort((a, b) => {
-    if (mode === "theme" && b.themes !== a.themes) return b.themes - a.themes;
+    if (b.themes !== a.themes) return b.themes - a.themes;
     if (b.published !== a.published) return b.published - a.published;
     if (a.slug < b.slug) return -1;
     if (a.slug > b.slug) return 1;
@@ -325,10 +700,15 @@ function fallbackRank<T extends RelatedPostSource>(
   return ranked.map((entry) => entry.post);
 }
 
+function underFallbackCap(slug: string, fallbackUse: Map<string, number>): boolean {
+  return (fallbackUse.get(slug) ?? 0) < FALLBACK_APPEARANCE_CAP;
+}
+
 function baseContinuePicks<T extends RelatedPostSource>(
   current: RelatedPostSource,
   posts: readonly T[],
-  now: Date
+  now: Date,
+  fallbackUse: Map<string, number>
 ): ContinuePick<T>[] {
   const picks: ContinuePick<T>[] = [];
   const seen = new Set<string>();
@@ -342,32 +722,27 @@ function baseContinuePicks<T extends RelatedPostSource>(
 
   if (picks.length < CONTINUE_EXPLORING_MIN_MATCHES) {
     for (const post of fallbackRank(current, posts, seen, "theme", now)) {
-      if (picks.length >= CONTINUE_EXPLORING_MAX) break;
+      if (picks.length >= CONTINUE_EXPLORING_MIN_MATCHES) break;
       const slug = normalizePostSlug(post.slug);
-      if (!slug || seen.has(slug)) continue;
+      if (!slug || seen.has(slug) || !underFallbackCap(slug, fallbackUse)) continue;
       seen.add(slug);
+      fallbackUse.set(slug, (fallbackUse.get(slug) ?? 0) + 1);
       picks.push({ post, slug, kind: "theme" });
     }
   }
 
   if (picks.length < CONTINUE_EXPLORING_MIN_MATCHES) {
     for (const post of fallbackRank(current, posts, seen, "country", now)) {
-      if (picks.length >= CONTINUE_EXPLORING_MAX) break;
+      if (picks.length >= CONTINUE_EXPLORING_MIN_MATCHES) break;
       const slug = normalizePostSlug(post.slug);
-      if (!slug || seen.has(slug)) continue;
+      if (!slug || seen.has(slug) || !underFallbackCap(slug, fallbackUse)) continue;
       seen.add(slug);
+      fallbackUse.set(slug, (fallbackUse.get(slug) ?? 0) + 1);
       picks.push({ post, slug, kind: "country" });
     }
   }
 
   return picks;
-}
-
-function kindWeight(kind: PickKind): number {
-  if (kind === "inbound") return 0;
-  if (kind === "country") return 1;
-  if (kind === "theme") return 2;
-  return 3;
 }
 
 function inboundCounts<T>(
@@ -398,8 +773,6 @@ function hostCandidates<T extends RelatedPostSource>(
   };
 
   for (const post of selectRelatedPosts(underlinked, posts, posts.length, now)) add(post);
-  for (const post of fallbackRank(underlinked, posts, seen, "theme", now)) add(post);
-  for (const post of fallbackRank(underlinked, posts, seen, "country", now)) add(post);
   return hosts;
 }
 
@@ -419,21 +792,9 @@ function tryAddInbound<T extends RelatedPostSource>(
 
   let replaceAt = -1;
   for (let i = hostPicks.length - 1; i >= 0; i -= 1) {
-    const candidate = hostPicks[i];
-    const candidateInbound = inbound.get(candidate.slug) ?? 0;
-    if (candidateInbound <= CONTINUE_EXPLORING_MIN_INBOUND) continue;
-    if (replaceAt === -1) {
-      replaceAt = i;
-      continue;
-    }
-    const current = hostPicks[replaceAt];
-    const candidateWeight = kindWeight(candidate.kind);
-    const currentWeight = kindWeight(current.kind);
-    if (candidateWeight < currentWeight) {
-      replaceAt = i;
-      continue;
-    }
-    if (candidateWeight === currentWeight && i > replaceAt) replaceAt = i;
+    if (hostPicks[i].kind !== "country") continue;
+    replaceAt = i;
+    break;
   }
 
   if (replaceAt === -1) return false;
@@ -460,6 +821,14 @@ function eligiblePosts<T extends RelatedPostSource>(
     seen.add(slug);
     eligible.push(post);
   }
+
+  eligible.sort((a, b) => {
+    const left = normalizePostSlug(a.slug);
+    const right = normalizePostSlug(b.slug);
+    if (left < right) return -1;
+    if (left > right) return 1;
+    return 0;
+  });
 
   return eligible;
 }
@@ -490,8 +859,9 @@ function buildContinueExploringGraph<T extends RelatedPostSource>(
 ): { eligible: T[]; graph: Map<string, ContinuePick<T>[]>; inbound: Map<string, number> } {
   const eligible = eligiblePosts(posts, now);
   const graph = new Map<string, ContinuePick<T>[]>();
+  const fallbackUse = new Map<string, number>();
   for (const post of eligible) {
-    graph.set(normalizePostSlug(post.slug), baseContinuePicks(post, eligible, now));
+    graph.set(normalizePostSlug(post.slug), baseContinuePicks(post, eligible, now, fallbackUse));
   }
 
   const inbound = inboundCounts(graph);
@@ -530,11 +900,13 @@ function buildContinueExploringGraph<T extends RelatedPostSource>(
 /**
  * Continue Exploring for one article, computed from the cached listing.
  *
- * Primary matches keep the existing relevance ranking, up to 6. If that
- * yields fewer than 3, fill with the same country plus a shared theme, then
- * the same country. After every article has a list, posts with fewer than 3
- * inbound links are added to their most relevant hosts, without dropping
- * another post below 3 inbound links when a replacement is required.
+ * Each list is chosen by relevance first: shared place, route, sibling, or
+ * mapped region, up to 6. If that yields fewer than 3, fill to 3 with the
+ * same country plus the closest theme, then the same country. A post may
+ * appear as a fallback on at most FALLBACK_APPEARANCE_CAP lists. Inbound
+ * fill may use an empty slot or replace a country-level fallback. It never
+ * replaces a same-place, same-route, same-region, or theme match. Relevance
+ * beats the target of 3 inbound links.
  */
 export function selectContinueExploring<T extends RelatedPostSource>(
   current: RelatedPostSource,

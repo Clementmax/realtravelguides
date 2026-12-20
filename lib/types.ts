@@ -35,6 +35,8 @@ export type PostListing = {
   places?: string[] | null;
   read_minutes: number;
   published_at: string;
+  /** Set when article content changes. Sitemap lastmod uses this when present. */
+  content_updated_at?: string | null;
 };
 
 export type Post = PostListing & {

@@ -58,9 +58,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const entry: MetadataRoute.Sitemap[number] = {
       url: `${BASE}/post/${encodeURI(slug)}`,
     };
-    if (post.published_at) {
-      const published = new Date(post.published_at);
-      if (!Number.isNaN(published.getTime())) entry.lastModified = published;
+    const stamp = post.content_updated_at || post.published_at;
+    if (stamp) {
+      const modified = new Date(stamp);
+      if (!Number.isNaN(modified.getTime())) entry.lastModified = modified;
     }
     entries.push(entry);
   }
