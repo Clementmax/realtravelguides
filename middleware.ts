@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { mergedPostRedirectTarget } from "@/lib/merged-posts";
 import { isRetiredPostSlug } from "@/lib/retired-posts";
 import { normalizePostSlug } from "@/lib/slug";
 
@@ -24,6 +25,13 @@ export function middleware(request: NextRequest) {
   const canonical = normalizePostSlug(raw);
   if (isRetiredPostSlug(canonical) || isRetiredPostSlug(raw)) {
     return retiredPostResponse();
+  }
+  const mergedTarget =
+    mergedPostRedirectTarget(canonical) || mergedPostRedirectTarget(raw);
+  if (mergedTarget) {
+    const url = request.nextUrl.clone();
+    url.pathname = `/post/${mergedTarget}`;
+    return NextResponse.redirect(url, 308);
   }
   if (!canonical || canonical === raw) return NextResponse.next();
 

@@ -1,3 +1,4 @@
+import { isMergedPostSlug } from "@/lib/merged-posts";
 import { isRetiredPostSlug } from "@/lib/retired-posts";
 import { normalizePostSlug } from "@/lib/slug";
 
@@ -607,7 +608,7 @@ export function selectRelatedPosts<T extends RelatedPostSource>(
   for (const post of posts) {
     const slug = normalizePostSlug(post.slug);
     if (!slug || slug === currentSlug || slug === excludedSlug) continue;
-    if (isRetiredPostSlug(slug)) continue;
+    if (isRetiredPostSlug(slug) || isMergedPostSlug(slug)) continue;
     if (!isPublished(post.published_at, now)) continue;
     if (!underInboundCap(slug, rank.inbound)) continue;
 
@@ -678,7 +679,7 @@ function isEligibleCandidate(
 ): string | null {
   const slug = normalizePostSlug(post.slug);
   if (!slug || slug === currentSlug || slug === excludedSlug) return null;
-  if (isRetiredPostSlug(slug)) return null;
+  if (isRetiredPostSlug(slug) || isMergedPostSlug(slug)) return null;
   if (!isPublished(post.published_at, now)) return null;
   return slug;
 }
@@ -859,7 +860,7 @@ function eligiblePosts<T extends RelatedPostSource>(
 
   for (const post of posts) {
     const slug = normalizePostSlug(post.slug);
-    if (!slug || seen.has(slug) || slug === excludedSlug || isRetiredPostSlug(slug)) continue;
+    if (!slug || seen.has(slug) || slug === excludedSlug || isRetiredPostSlug(slug) || isMergedPostSlug(slug)) continue;
     if (!isPublished(post.published_at, now)) continue;
     seen.add(slug);
     eligible.push(post);
@@ -971,7 +972,7 @@ export function selectContinueExploring<T extends RelatedPostSource>(
   now = new Date()
 ): T[] {
   const currentSlug = normalizePostSlug(current.slug);
-  if (!currentSlug || isRetiredPostSlug(currentSlug)) return [];
+  if (!currentSlug || isRetiredPostSlug(currentSlug) || isMergedPostSlug(currentSlug)) return [];
 
   const listing = [...posts];
   if (!listing.some((post) => normalizePostSlug(post.slug) === currentSlug)) {

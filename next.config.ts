@@ -73,6 +73,53 @@ const nextConfig: NextConfig = {
           "/post/porto-ercole-weekend-getaway-beaches-forts-from-rome-by-train",
         permanent: true,
       },
+      {
+        source: "/post/genoa-italy-s-underrated-maritime-gem",
+        destination:
+          "/post/genoa-italy-s-grand-maritime-city-of-palaces-and-hidden-streets",
+        permanent: true,
+      },
+      {
+        source: "/post/orvieto-day-trip-by-train-medieval-charm-between-rome-florence",
+        destination:
+          "/post/orvieto-italy-s-dramatic-hill-town-above-the-umbrian-plains",
+        permanent: true,
+      },
+      {
+        source:
+          "/post/a-perfect-weekend-in-nantes-by-train-creative-energy-river-light-atlantic-flavours",
+        destination:
+          "/post/nantes-the-atlantic-coast-in-spring-a-perfect-car-free-escape",
+        permanent: true,
+      },
+      {
+        source: "/post/a-weekend-in-naples-culture-chaos-culinary-magic",
+        destination: "/post/naples-in-spring-a-foodie-weekend-by-train",
+        permanent: true,
+      },
+      {
+        source:
+          "/post/hidden-day-trips-from-venice-by-train-explore-the-veneto-beyond-the-crowds",
+        destination: "/post/5-easy-day-trips-from-venice-by-train",
+        permanent: true,
+      },
+      {
+        source: "/post/walking-the-cinque-terre-portofino-trails-trains-coastline",
+        destination:
+          "/post/cinque-terre-by-train-in-spring-best-places-to-visit-travel-tips-walks-where-to-stay",
+        permanent: true,
+      },
+      {
+        source: "/post/day-trips-from-milan-by-train-lakes-hill-towns-easy-escapes",
+        destination: "/post/5-easy-day-trips-from-milan-by-train",
+        permanent: true,
+      },
+      {
+        source:
+          "/post/summer-day-trips-from-naples-by-train-cool-escapes-hidden-gems",
+        destination: "/post/5-easy-day-trips-from-naples-by-train",
+        permanent: true,
+      },
     ];
   },
 };

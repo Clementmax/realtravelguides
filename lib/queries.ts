@@ -7,6 +7,7 @@ import { categories as seedCategories } from "@/lib/seed-data/categories";
 import { Author, Book, Post, PostListing, CategoryRecord } from "@/lib/types";
 import { normalizePostSlug } from "@/lib/slug";
 import { stripMigratedPostChrome } from "@/lib/clean-post-body";
+import { isMergedPostSlug } from "@/lib/merged-posts";
 import { isRetiredPostSlug } from "@/lib/retired-posts";
 
 // Categories, authors, and books stay on a 60-second cache. They are small,
@@ -226,7 +227,8 @@ async function findStoredPostSlug(target: string): Promise<string | undefined> {
 // database and getPost() can still fetch it; the -1 URL redirects. Every
 // listing goes through getPosts(), so this is the only filter they need.
 // Retired slugs also stay in the database; getPosts() hides them, and a
-// direct URL returns 410.
+// direct URL returns 410. Merged slugs stay in the database; getPosts()
+// hides them, and a direct URL redirects to the surviving post.
 const UNLISTED_POST_SLUGS = new Set([
   "porto-ercole-weekend-getaway-beaches-forts-from-rome-by-train-1",
 ]);
@@ -237,7 +239,11 @@ export async function getPosts(): Promise<PostListing[]> {
     : await fetchPostListings();
   return posts.filter((post) => {
     const slug = normalizePostSlug(post.slug);
-    return !UNLISTED_POST_SLUGS.has(slug) && !isRetiredPostSlug(slug);
+    return (
+      !UNLISTED_POST_SLUGS.has(slug) &&
+      !isRetiredPostSlug(slug) &&
+      !isMergedPostSlug(slug)
+    );
   });
 }
 
