@@ -407,8 +407,8 @@ function editFoodMarkets(row) {
   if (excerpt.length !== 143) throw new Error("food markets excerpt length " + excerpt.length);
   const body = replaceOnce(
     row.body,
-    "If you’re heading to Italy this summer and want to experience local life beyond the usual tourist sites, don’t miss the country’s vibrant food markets.",
-    "If you’re heading to Italy and want to experience local life beyond the usual tourist sites, don’t miss the country’s vibrant food markets.",
+    "If you’re heading to Italy this summer and want to experience local life beyond the usual tourist sites, don’t miss the country’s vibrant <strong>food markets</strong>.",
+    "If you’re heading to Italy and want to experience local life beyond the usual tourist sites, don’t miss the country’s vibrant <strong>food markets</strong>.",
     row.slug
   );
   return { title: row.title, excerpt, body };
@@ -425,7 +425,7 @@ function editSiena(row) {
   body = replaceOnce(
     body,
     "🏆&nbsp;Next Race Date: Palio dell'Assunta</strong>: August 16, 2025",
-    "🏆&nbsp;Race dates: Palio di Provenzano on 2 July and Palio dell'Assunta on 16 August",
+    "🏆&nbsp;Race dates: Palio di Provenzano on 2 July and Palio dell'Assunta on 16 August</strong>",
     row.slug
   );
   body = replaceOnce(
