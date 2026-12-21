@@ -31,6 +31,7 @@ const articles = [
   {
     slug: "48-hours-in-florence-this-autumn",
     title: "48 Hours in Florence: Renaissance Masterpieces, Hidden Courtyards and the Art of Avoiding the Crowds",
+    oldTitle: "48 Hours in Florence This Autumn: Renaissance Masterpieces, Hidden Courtyards and the Art of Avoiding the Crowds",
     titleChanged: true,
     removed: ["This Autumn", "this autumn and winter"],
   },
@@ -90,12 +91,14 @@ const articles = [
   {
     slug: "le-puy-en-velay-by-train-a-wild-spiritual-escape-in-spring",
     title: "Le Puy-en-Velay by Train: A Wild, Spiritual Escape",
+    oldTitle: "Le Puy-en-Velay by Train: A Wild, Spiritual Escape this Autumn",
     titleChanged: true,
     removed: ["A Wild, Spiritual Escape this Autumn", "Escape in Autumn"],
   },
   {
     slug: "sorrento-weekend-spring-2026-how-to-plan-the-perfect-coastal-escape-by-train",
     title: "Sorrento Weekend: How to Plan the Perfect Coastal Escape by Train",
+    oldTitle: "Sorrento Weekend Spring 2026 – How to Plan the Perfect Coastal Escape by Train",
     titleChanged: true,
     removed: [
       "Sorrento Weekend Spring 2026",
@@ -106,6 +109,7 @@ const articles = [
   {
     slug: "best-wineries-to-visit-by-train-and-balloon-in-tuscany-this-autumn",
     title: "Best Tuscan Wineries to Visit by Train",
+    oldTitle: "Best Tuscan Wineries to Visit by Train this autumn",
     titleChanged: true,
     removed: ["Best Tuscan Wineries to Visit by Train this autumn"],
   },
@@ -124,6 +128,7 @@ const articles = [
   {
     slug: "secret-corners-of-florence-where-to-escape-the-crowds-this-summer",
     title: "Secret Corners of Florence to Discover",
+    oldTitle: "Secret Corners of Florence to discover this Autumn!",
     titleChanged: true,
     removed: ["Secret Corners of Florence to discover this Autumn!"],
   },
@@ -146,6 +151,8 @@ const articles = [
     title: "5 Must-Visit Summer Food Markets in Italy (All Accessible by Train!)",
     titleChanged: false,
     removed: ["Italy this summer"],
+    excerpt:
+      "Italy's summer food markets bring local life to Rome, Tuscany, Florence, Venice and Naples, and many sit a short walk from the railway station.",
   },
   {
     slug: "experiencing-the-palio-di-siena-by-train-what-to-know-before-you-go",
@@ -176,16 +183,21 @@ for (const article of articles) {
   const url = `https://www.realtravelguides.com/post/${article.slug}`;
   const res = await fetch(url, { redirect: "manual" });
   const html = decode(await res.text());
-  const titleOk = !article.titleChanged || html.includes(article.title);
+  const h1 = ((html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/) || [])[1] || "").replace(/<[^>]+>/g, "");
+  const titleOk = article.titleChanged ? h1 === article.title && !html.includes(article.oldTitle) : h1 === article.title;
   const leftover = article.removed.filter((phrase) => html.includes(phrase));
-  const ok = res.status === 200 && titleOk && leftover.length === 0;
+  const excerptOk = !article.excerpt || html.includes(article.excerpt);
+  const ok = res.status === 200 && titleOk && leftover.length === 0 && excerptOk;
   if (!ok) failed = true;
   console.log(
     JSON.stringify({
       slug: article.slug,
       status: res.status,
+      cache: res.headers.get("x-vercel-cache"),
+      h1,
       titleOk,
       leftover,
+      excerptOk,
       ok,
     })
   );
@@ -194,77 +206,17 @@ for (const article of articles) {
 const retiredUrl =
   "https://www.realtravelguides.com/post/summer-festivals-in-tuscany-umbria-july-august-all-reachable-by-train";
 const retiredRes = await fetch(retiredUrl, { redirect: "manual" });
-const retiredHtml = await retiredRes.text();
-console.log(
-  JSON.stringify({
-    retiredStatus: retiredRes.status,
-    retiredGone: retiredHtml.includes("This article is no longer available"),
-  })
-);
+console.log(JSON.stringify({ retiredStatus: retiredRes.status }));
 
 const sitemapRes = await fetch("https://www.realtravelguides.com/sitemap.xml");
 const sitemap = await sitemapRes.text();
-const sitemapCount = [...sitemap.matchAll(/<loc>/g)].length;
 console.log(
   JSON.stringify({
-    sitemapStatus: sitemapRes.status,
-    sitemapCount,
+    sitemapCount: [...sitemap.matchAll(/<loc>/g)].length,
     retiredInSitemap: sitemap.includes(
       "summer-festivals-in-tuscany-umbria-july-august-all-reachable-by-train"
     ),
   })
 );
-
-const listingUrls = [
-  "https://www.realtravelguides.com/",
-  "https://www.realtravelguides.com/journeysbyrail",
-  "https://www.realtravelguides.com/journeysbyrail/categories/italy",
-  "https://www.realtravelguides.com/journeysbyrail/categories/culture",
-  "https://www.realtravelguides.com/post/perfect-winter-weekend-in-lecce-by-train-baroque-beauty-quiet-streets-southern-warmth",
-  "https://www.realtravelguides.com/post/umbria-by-train-perugia-assisi-spoleto-in-one-trip",
-  "https://www.realtravelguides.com/post/from-venice-to-rimini-by-rail-a-coastal-escape-via-ravenna-cesenatico",
-];
-for (const url of listingUrls) {
-  const res = await fetch(url, { redirect: "manual" });
-  const html = await res.text();
-  console.log(
-    JSON.stringify({
-      url,
-      status: res.status,
-      retiredSlug: html.includes(
-        "summer-festivals-in-tuscany-umbria-july-august-all-reachable-by-train"
-      ),
-      retiredTitle: html.includes("Summer Festivals in Tuscany"),
-    })
-  );
-}
-
-const untouched = [
-  [
-    "europe-by-train-10-exciting-rail-journeys-to-look-forward-to-in-2027",
-    "Europe by Train: 10 Exciting Rail Journeys to Look Forward to in 2027",
-  ],
-  [
-    "munich-to-milan-and-rome-by-frecciarossa",
-    "Munich to Milan and Rome by Frecciarossa: Italy's New Direct Alpine Trains for 2027",
-  ],
-  [
-    "5-easy-day-trips-from-bordeaux-by-trainwine-villages-atlantic-air-medieval-streets",
-    "5 Easy Day Trips from Bordeaux by Train: Wine Villages, Atlantic Air & Medieval Streets",
-  ],
-];
-for (const [slug, title] of untouched) {
-  const res = await fetch(`https://www.realtravelguides.com/post/${slug}`, {
-    redirect: "manual",
-  });
-  const html = decode(await res.text());
-  console.log(
-    JSON.stringify({
-      slug,
-      status: res.status,
-      titlePresent: html.includes(title),
-    })
-  );
-}
 
 if (failed) process.exitCode = 2;
