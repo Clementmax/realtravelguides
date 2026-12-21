@@ -9,6 +9,7 @@ export const RETIRED_POST_SLUGS = [
   "truffle-season-in-italy-white-vs-black-where-to-hunt-taste-in-2025",
   "tuscany-umbria-autumn-food-festivals-2025-chestnuts-chocolate-truffles-by-train",
   "venice-in-autumn-at-the-biennale-2025-where-to-eat-stay-near-the-pavilions",
+  "summer-festivals-in-tuscany-umbria-july-august-all-reachable-by-train",
 ] as const;
 
 const RETIRED_POST_SLUG_SET = new Set(
